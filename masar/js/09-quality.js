@@ -1,0 +1,31 @@
+/* ==================================================================
+ * Masar (unified) — quality · Data quality: Arabic-normalized Levenshtein similarity, near-duplicate
+ * pairs, merge with cycle protection and undo, "not a duplicate" dismissals,
+ * settings export/import (validated), scope notes, priority weights panel.
+ * ================================================================== */
+const lev=(a,b)=>{if(a===b)return 0;const m=a.length,n=b.length;if(!m||!n)return m||n;let p=Array.from({length:n+1},(_,j)=>j);for(let i=1;i<=m;i++){const c=[i];for(let j=1;j<=n;j++)c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1));p=c}return p[n]};
+const sqz=k=>String(k).replace(/(^|\s)ال/g,'$1').replace(/\s+/g,'');
+const simil=(a,b)=>{const x=sqz(a),y=sqz(b),L=Math.max(x.length,y.length);if(x.length<3||y.length<3)return 0;if(x===y)return 1;if(Math.abs(x.length-y.length)>L*.25)return 0;return 1-lev(x,y)/L};
+const pkey=(t,a,b)=>t+':'+[a,b].sort().join('|');
+function simPairs(keys,cm,t,pref){const o=[];for(let i=0;i<keys.length;i++)for(let j=i+1;j<keys.length;j++){let a=keys[i],b=keys[j];const s=simil(a,b);if(s<RULES.simDup||S.dis.has(pkey(t,a,b)))continue;if(((pref(b)-pref(a))||((cm.get(b)||0)-(cm.get(a)||0)))>0)[a,b]=[b,a];o.push({a,b,s,na:cm.get(a)||0,nb:cm.get(b)||0})}return o.sort((x,y)=>y.s-x.s)}
+// Data quality: near-duplicate site/member pairs (similarity >= RULES.simDup),
+// and visit sites missing from the directory with their closest match.
+function dqData(){return S.dqc.v??=(()=>{const und=key('غير محدد'),sc=cnt(S.visits,v=>v.site),mc=cnt(S.visits,v=>v.m),sk=[...new Set([...S.dir.keys(),...sc.keys()])].filter(k=>k!==und),inD=k=>S.dir.has(k)?1:0;
+const ds=simPairs(sk,sc,'s',inD),dm=simPairs([...mc.keys()],mc,'m',()=>0),dk=[...S.dir.keys()];
+const nd=S.dir.size?[...sc.keys()].filter(k=>!S.dir.has(k)&&k!==und).map(k=>{let best='',s=0;dk.forEach(d=>{const a=sqz(k),b=sqz(d),x=Math.max(simil(k,d),Math.min(a.length,b.length)>=RULES.simContainMin&&(a.includes(b)||b.includes(a))?RULES.simContainScore:0);if(x>s){s=x;best=d}});return{k,n:sc.get(k),best:s>=RULES.simDirMin?best:'',s}}).sort((x,y)=>y.n-x.n):[];
+return{ds,dm,nd,n:ds.length+dm.length+nd.length+S.q.bad.length+S.q.dup.length+S.q.reg.length+S.q.nom.length}})()}
+function merge(t,f,to){if(!f||!to||f===to||!S.alias[t])return;if(ali(t,to)===f){toast('لا يمكن التوحيد: يوجد توحيد معاكس');return}S.alias[t][f]=to;
+if(t==='s'){if(S.excl.delete(f))S.excl.add(to);if(S.sel.site===f)S.sel.site=to;const F=S.filters;if(F.s.includes(f))F.s=[...new Set(F.s.map(x=>x===f?to:x))]}else{const F=S.filters;if(F.m.includes(f))F.m=[...new Set(F.m.map(x=>x===f?to:x))];if(S.sel.m)S.sel.m=S.sel.m.map(x=>x===f?to:x)}
+save();build();refresh();toast('تم التوحيد: '+nm(f)+' ← '+nm(to))}
+function cfgObj(){return{v:3,excl:[...S.excl],alias:S.alias,dis:[...S.dis],opt:S.opt,cp:S.cp,presets:S.presets}}
+function applyCfg(st){if(!st||typeof st!=='object')throw 0;if(Array.isArray(st.excl))S.excl=new Set(st.excl.map(String));if(Array.isArray(st.dis))S.dis=new Set(st.dis.map(String));
+if(st.alias&&typeof st.alias==='object'){const al={s:{},m:{}};['s','m'].forEach(t=>{const o=st.alias[t];if(o&&typeof o==='object')Object.entries(o).forEach(([a,b])=>{if(typeof b==='string'&&a&&b&&a!==b)al[t][a]=b})});S.alias=al}
+const o=st.opt;if(o&&typeof o==='object'){if(isFinite(o.gapT)&&o.gapT>=7)S.opt.gapT=Math.min(720,Math.round(o.gapT));if(['auto','yes','no'].includes(o.ong))S.opt.ong=o.ong;if(isFinite(o.slots)&&o.slots>=0)S.opt.slots=Math.min(500,Math.round(o.slots));
+const w={...W0};if(o.w&&typeof o.w==='object')Object.keys(W0).forEach(k=>{const v=o.w[k];if(v!==''&&v!=null&&isFinite(v)&&v>=0)w[k]=Math.min(100,Math.round(v))});S.opt.w=w;
+const c=o.sch&&typeof o.sch==='object'?o.sch:{},n=(v,mx)=>isFinite(v)&&v>=1?Math.min(mx,Math.round(v)):0;S.opt.sch={start:/^\d{4}-\d{2}-\d{2}$/.test(c.start)?c.start:'',per:n(c.per,20),team:n(c.team,12),days:/^[0-6](,[0-6])*$/.test(c.days||'')?c.days:'',plan:typeof c.plan==='string'?c.plan.slice(0,40):''}}cpLoad(st)}
+async function importCfg(f){try{applyCfg(JSON.parse(await f.text()));save();build();refresh();toast('تم استيراد الإعدادات')}catch(e){toast('ملف إعدادات غير صالح')}}
+function ctxNotes(){const F=S.filters,p=[];if(F.p.length)p.push('الخطة: '+F.p.map(planName).join('، '));if(F.t.length)p.push('نوع المرور: '+F.t.map(x=>fl('t',x)).join('، '));if(F.m.length)p.push('الأعضاء: '+F.m.map(nm).join(F.mm==='all'?' + ':'، '));if(F.from||F.to)p.push('الفترة: '+(F.from?fd(parseDate(F.from)):'…')+' — '+(F.to?fd(parseDate(F.to)):'…'));
+if(!p.length)return noDirNote();const q=esc(JSON.stringify({p:[],t:[],m:[],from:'',to:'',pr:'all'}));
+return noDirNote()+`<section class="card note"><div>${ic('filter')}</div><div><b>التحليل مقيّد بـ ${esc(p.join(' · '))}</b><div class="mut" style="font-size:13px">الخطط والتغطية والفجوات والأولويات و«منذ آخر زيارة» محسوبة من الزيارات داخل هذا النطاق فقط${F.to?'، وتاريخ المرجع '+esc(fd(refDate())):''}. قد تظهر جهة كأنها لم تُزر أو غابت عن خطة وهي مزارة خارج النطاق.</div></div><button class="btn" data-action="fset" data-q="${q}">عرض كل البيانات</button></section>`}
+function projCov(a,sel){if(!a.UN.size)return 0;const s=new Set(sel.map(r=>r.k));if(a.ongoing)a.plans[a.plans.length-1].sites.forEach((_,k)=>s.add(k));return s.size/a.UN.size}
+function wPanel(){const w=S.opt.w,ch=Object.keys(W0).some(k=>w[k]!==W0[k]);return`<section class="card"><details id="wbox" ${S.sel.wopen?'open':''}><summary class="h">${ic('filter')}أوزان الأولوية${ch?' '+tag('cur','معدّلة'):''}</summary><p class="mut" style="font-size:12.5px;margin:10px 0 0">تُجمع نقاط الأسباب لكل جهة وتُحد الدرجة بـ 100. المستويات: حرج ≥ 70 · مرتفع ≥ 45 · متوسط ≥ 25 · منتظم دون ذلك. حد الفجوة الحالي ${S.opt.gapT} يوم. مرّر المؤشر على أي سبب في الجدول لمعرفة نقاطه، واجعل الوزن صفراً لتعطيل السبب.</p><div class="wg">${WL.map(([k,l])=>`<label>${esc(l)}<input class="inp" id="w-${k}" data-w="${k}" inputmode="numeric" value="${w[k]}"></label>`).join('')}</div><div class="ctl" style="margin-top:10px"><button class="btn" data-action="wreset">استعادة الأوزان الافتراضية</button></div></details></section>`}

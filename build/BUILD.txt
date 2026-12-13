@@ -1,0 +1,54 @@
+BUILD.txt — how this package was produced and verified
+=====================================================
+
+masar/            The unified app. Open masar/index.html in a browser.
+                  No build step, no backend; data stays in localStorage
+                  (key "masar.v1", unchanged from v3.2; on first run the
+                  lite rebuild's "masar.v4" data is migrated in).
+
+build/            Reproducible build + test tooling (Python 3; openpyxl
+                  needed only for the test files; node only for the
+                  optional syntax check).
+
+Rebuild the app from a pristine v3.2 single file:
+
+    python3 build_unified.py <v3.2-index.html> <output-dir>
+
+(With no arguments it uses the original sandbox paths.) The script
+splits the 229 KB single file at section markers, proves the split
+lossless, then applies — each asserted to match exactly once — the
+security patches (hash XSS, CSV formula guards, CSS hardening), the
+RULES threshold object, the lite-app insight cards, the masar.v4
+migration, the per-purpose person-merge fix, and module banners and
+comments, and finally re-verifies that the 20 written module bodies
+reassemble byte-for-byte to the patched source.
+
+Regenerate the import test files:
+
+    python3 make_test_imports.py <output-dir>
+
+Verification performed on this build (headless Chromium):
+- Full-output parity with the original v3.2 on the sample data:
+  KPIs, dock counts, findings, all 33 site scores/tiers/ranks, gap
+  events, the complete proposed schedule, data-quality results,
+  region/member stats — byte-identical.
+- All nine tabs, the 25-section report modal, and exports run with
+  zero console errors.
+- Import pipeline with build/test-imports/: multi-sheet XLSX with
+  title rows and side-by-side directory+cost tables, per-purpose team
+  merging (the different-purpose inspector is excluded), plan
+  inference from date windows, windows-1256 CSV fallback, identical
+  results in both upload orders.
+- Security: the crafted hash payload ("from":"\"><img src=x
+  onerror=...>") executes on the original and is inert here; CSV
+  cells starting with = + - @ export with the ' text guard.
+
+Deploying (see masar/README.md for details):
+- The app is a pure static folder — no build, no env vars. Vercel
+  needs NO .vercel file (the CLI creates .vercel/project.json when
+  you link; do not commit it). Either import the repo with Root
+  Directory = download/masar (framework "Other"), or run
+  `vercel --prod` from inside masar/.
+- Any other static host: serve the folder so index.html is at the
+  root of the path. localStorage data is per-origin — a URL change
+  means a fresh app (export/import data to migrate it).
