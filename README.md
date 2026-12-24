@@ -1,4 +1,4 @@
-# مَسار — Masar v3.2
+# Msar
 
 Single-page, client-only analytics for inspection visits (members, facilities, regions, locations, plans). Open `index.html`; no build, no backend.
 
